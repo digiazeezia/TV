@@ -49,7 +49,7 @@
 
         let player;
         let currentIndex = 0;
-        let retryInterval;
+        let unmuteChecked = false;
 
         // 1. Asynchronously load the official YouTube IFrame Player API
         const tag = document.createElement('script');
@@ -66,7 +66,7 @@
                 videoId: VIDEO_PLAYLIST[0],
                 playerVars: {
                     'autoplay': 1,           // Auto-start immediately
-                    'mute': 1,               // MUST start muted so TV browser doesn't block & show red play button
+                    'mute': 1,               // Start muted so TV browser NEVER pauses on startup
                     'controls': 0,           // Hide player controls for clean signage look
                     'rel': 0,                // Prevent unrelated suggested videos
                     'showinfo': 0,           // Hide video title bar where supported
@@ -74,8 +74,7 @@
                     'iv_load_policy': 3,     // Hide video annotations
                     'fs': 0,                 // Disable fullscreen button
                     'disablekb': 1,          // Disable keyboard controls
-                    'playsinline': 1,        // Play inline on embedded webviews
-                    'origin': window.location.origin
+                    'playsinline': 1         // Play inline on embedded webviews
                 },
                 events: {
                     'onReady': onPlayerReady,
@@ -92,52 +91,38 @@
                 iframe.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
             }
 
-            // Start playback immediately (muted bypasses TV pause screen)
+            // Start playback immediately without triggering browser pause blocks
             event.target.mute();
             event.target.playVideo();
-
-            // Watchdog: keep nudging playback if TV WebView stalls on initial load
-            retryInterval = setInterval(() => {
-                if (player && typeof player.getPlayerState === 'function') {
-                    const state = player.getPlayerState();
-                    if (state !== YT.PlayerState.PLAYING && state !== YT.PlayerState.BUFFERING) {
-                        player.mute();
-                        player.playVideo();
-                    } else if (state === YT.PlayerState.PLAYING) {
-                        // Once video is actively rolling, attempt automatic unmute
-                        attemptAutoUnmute();
-                    }
-                }
-            }, 1000);
         }
 
-        // 4. Attempt to restore full volume as soon as frames are actively playing
-        function attemptAutoUnmute() {
+        // 4. Test unmuting ONLY ONCE when video begins playing; if TV pauses it, immediately revert to muted & never retry
+        function checkAudioOnce() {
+            if (unmuteChecked || !player) return;
+            unmuteChecked = true;
+
             try {
-                if (player && player.isMuted()) {
-                    player.unMute();
-                    player.setVolume(100);
-                    
-                    // Verify if browser paused the video when unmuted; if so, keep playing muted
-                    setTimeout(() => {
-                        if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
-                            player.mute();
-                            player.playVideo();
-                        } else {
-                            clearInterval(retryInterval);
-                        }
-                    }, 300);
-                }
+                player.unMute();
+                player.setVolume(100);
+
+                // Check 400ms later: if TV browser paused playback due to unmute policy, immediately resume muted
+                setTimeout(() => {
+                    if (player && player.getPlayerState() !== YT.PlayerState.PLAYING) {
+                        player.mute();
+                        player.playVideo();
+                    }
+                }, 400);
             } catch (e) {
-                // Keep playing smoothly if unmute is restricted by signage hardware
+                player.mute();
+                player.playVideo();
             }
         }
 
         // 5. Seamless transition between videos & endless looping
         function onPlayerStateChange(event) {
-            // When video starts playing, ensure volume is up
+            // Once video starts playing smoothly, check audio support once
             if (event.data === YT.PlayerState.PLAYING) {
-                attemptAutoUnmute();
+                checkAudioOnce();
             }
             // When a video ends (state 0), immediately advance to the next video
             if (event.data === YT.PlayerState.ENDED) {
