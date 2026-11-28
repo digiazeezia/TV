@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="referrer" content="origin">
+  <style>
+    html, body, #player { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    var player;
+    function onYouTubeIframeAPIReady() {
+      player = new YT.Player('player', {
+        host: 'https://www.youtube-nocookie.com',
+        videoId: 'kSNloiTgNZI',
+        playerVars: {
+          'autoplay': 1,
+          'mute': 1,
+          'loop': 1,
+          'rel': 0,
+          'controls': 0,
+          'playlist': 'kSNloiTgNZI,BF0LDAd2hAM,70xfW8g1AbY,KdaEuyaLKhE,DkC3KFbWfR0,z45d6Zz3RJ0,B2L2oPFkywc,DCeGMNhr9wc,XIugsYwsDR0,AJmhUPrVe-M,a_r81x9CkC8,jVfoGJAFK0E,V4jGeRDOD38,K-ssd6AVHBA,SBazxSwo5ZE,OkR2SoFSpLg,0VZuZ1_ktDM,rv5I8ABOoDU,hObVcXgT394,LdHKvUiSIs0,Xx7pJojZUjs,m76sD88mJcw,u7wilqjUVTw,AXEtpTtX0wM,sQOJNtaBxmI,7k2m0sHIIrU,VyRzfIARZRE,I5sr38N483A,yUmx2r8IOhw,sqf5FWVnBfs,AWHlS1dIrhA'
+        },
+        events: {
+          'onReady': function(event) {
+            event.target.playVideo();
+            setTimeout(function() {
+              event.target.unMute();
+              event.target.setVolume(100);
+            }, 1500);
+          }
+        }
+      });
+    }
+  </script>
+</body>
+</html>
