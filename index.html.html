@@ -40,7 +40,7 @@
     <!-- Full-Viewport Live TV Screen -->
     <div id="tv-screen" class="w-full h-full relative bg-black flex items-center justify-center">
         
-        <!-- YouTube Broadcast Frame Container (pointer-events-none prevents YouTube UI hover clutter) -->
+        <!-- YouTube Broadcast Frame Container -->
         <div id="player-mount" class="w-full h-full pointer-events-none"></div>
 
         <!-- Subtle TV Channel Bug (Top-Right corner like real TV) -->
@@ -51,16 +51,6 @@
             </div>
             <div class="px-2.5 py-1 rounded bg-black/75 border border-white/15 text-zinc-200 text-[11px] sm:text-xs font-mono font-bold">
                 CH <span id="channel-indicator">01</span>
-            </div>
-        </div>
-
-        <!-- One-Tap Sound Unlock Overlay (Appears only if browser restricts unmuted autoplay on initial visit) -->
-        <div id="sound-overlay" onclick="unlockSoundAndPlay()" class="hidden absolute inset-0 z-30 bg-black/75 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center cursor-pointer">
-            <div class="px-7 py-4 rounded-2xl bg-red-600 hover:bg-red-500 active:scale-95 text-white font-extrabold text-base sm:text-lg tracking-wide shadow-2xl shadow-red-600/50 flex items-center gap-3 transition">
-                <svg class="w-6 h-6 animate-bounce" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
-                </svg>
-                <span>TAP SCREEN FOR TV VOICE</span>
             </div>
         </div>
 
@@ -88,26 +78,24 @@
         let videoIds = [];
         let currentIndex = 0;
         let player = null;
-        let soundUnlocked = false;
         let isSandboxed = false;
-        let fallbackTimer = null;
 
         /**
          * Extracts the 11-character YouTube Video ID from any YouTube URL format
          */
         function extractVideoId(url) {
-            if (!url) return null;
-            const match = url.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|live\/|shorts\/))([a-zA-Z0-9_-]{11})/);
+            const regExp = /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|v\/|shorts\/))([a-zA-Z0-9_-]{11})/;
+            const match = url.match(regExp);
             return match ? match[1] : null;
         }
 
         /**
-         * Returns a valid http/https origin when hosted (e.g. Vercel), or null in sandboxed previews
+         * Returns valid HTTP/HTTPS origin when hosted on Vercel/GitHub, or null if sandboxed
          */
         function getValidHttpOrigin() {
             try {
                 const origin = window.location.origin;
-                if (origin && (origin.startsWith('http://') || origin.startsWith('https://')) && !origin.startsWith('blob:')) {
+                if (origin && (origin.startsWith('http://') || origin.startsWith('https://')) && origin !== 'null') {
                     return origin;
                 }
             } catch (e) {}
@@ -115,18 +103,17 @@
         }
 
         /**
-         * Updates the top-right channel number badge (01 - 08)
+         * Updates the top-right TV channel number indicator (CH 01 - CH 08)
          */
         function updateChannelBadge() {
-            const badge = document.getElementById('channel-indicator');
-            if (badge) {
-                badge.textContent = String(currentIndex + 1).padStart(2, '0');
+            const indicator = document.getElementById('channel-indicator');
+            if (indicator) {
+                indicator.textContent = String(currentIndex + 1).padStart(2, '0');
             }
         }
 
         /**
-         * Initializes the TV broadcast using YouTube's native sequential playlist queue
-         * so all 8 videos play one after another automatically without Error 153.
+         * Initializes the 24/7 broadcast automatically on page load
          */
         function startBroadcast() {
             videoIds = TV_LINKS.map(extractVideoId).filter(Boolean);
@@ -136,7 +123,7 @@
             isSandboxed = !validOrigin;
 
             if (isSandboxed) {
-                mountDirectEmbed(0, true);
+                mountDirectEmbed(0);
             } else {
                 if (window.YT && window.YT.Player) {
                     createApiPlayer(validOrigin);
@@ -151,9 +138,9 @@
 
         /**
          * Direct iframe embed using YouTube's native `playlist` & `loop=1` parameters
-         * so all 8 videos play continuously one by one even without JS API access.
+         * so all 8 videos play continuously one by one with voice automatically.
          */
-        function mountDirectEmbed(startIndex, startMuted) {
+        function mountDirectEmbed(startIndex) {
             const mount = document.getElementById('player-mount');
             document.getElementById('tuning-slate').classList.add('hidden');
 
@@ -163,9 +150,8 @@
             ];
             const firstId = orderedIds[0];
             const playlistStr = orderedIds.join(',');
-            const muteParam = startMuted && !soundUnlocked ? '1' : '0';
 
-            const src = `https://www.youtube.com/embed/${firstId}?autoplay=1&mute=${muteParam}&loop=1&playlist=${playlistStr}&controls=0&disablekb=1&fs=0&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`;
+            const src = `https://www.youtube.com/embed/${firstId}?autoplay=1&mute=0&loop=1&playlist=${playlistStr}&controls=0&disablekb=1&fs=0&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`;
 
             mount.innerHTML = `<iframe
                 src="${src}"
@@ -173,16 +159,12 @@
                 referrerpolicy="no-referrer-when-downgrade"
                 style="width:100%;height:100%;border:0;pointer-events:none;"
             ></iframe>`;
-
-            if (startMuted && !soundUnlocked) {
-                document.getElementById('sound-overlay').classList.remove('hidden');
-            }
         }
 
         /**
          * Called automatically by YouTube IFrame API once loaded on hosted domains
          */
-        window.onYouTubeIframeAPIReady = function() {
+        window.onYouTubeIframeAPIReady = function () {
             const validOrigin = getValidHttpOrigin();
             if (validOrigin) {
                 createApiPlayer(validOrigin);
@@ -190,16 +172,14 @@
         };
 
         /**
-         * Instantiates the YouTube API player cleanly on hosted domains (Vercel/GitHub)
+         * Creates the full-screen YouTube API player on hosted domains (Vercel / GitHub)
          */
         function createApiPlayer(validOrigin) {
-            if (!videoIds.length) return;
-
             player = new YT.Player('player-mount', {
                 videoId: videoIds[currentIndex],
-                host: 'https://www.youtube.com',
                 playerVars: {
                     autoplay: 1,
+                    mute: 0,
                     controls: 0,
                     disablekb: 1,
                     fs: 0,
@@ -207,11 +187,8 @@
                     modestbranding: 1,
                     iv_load_policy: 3,
                     playsinline: 1,
-                    loop: 1,
-                    playlist: videoIds.join(','),
-                    enablejsapi: 1,
                     origin: validOrigin,
-                    widget_referrer: validOrigin
+                    widget_referrer: window.location.href
                 },
                 events: {
                     onReady: handlePlayerReady,
@@ -222,7 +199,7 @@
         }
 
         /**
-         * Starts playback immediately with audio on hosted sites
+         * Starts playback immediately with full audio on hosted sites without any button overlay
          */
         function handlePlayerReady(event) {
             document.getElementById('tuning-slate').classList.add('hidden');
@@ -237,6 +214,7 @@
             event.target.setVolume(100);
             event.target.playVideo();
 
+            // Retry unmuted playback if browser initially paused it, without showing any UI overlay
             setTimeout(() => {
                 if (!player || typeof player.getPlayerState !== 'function') return;
                 const state = player.getPlayerState();
@@ -244,52 +222,35 @@
                 if (state !== YT.PlayerState.PLAYING && state !== YT.PlayerState.BUFFERING) {
                     player.mute();
                     player.playVideo();
-                    document.getElementById('sound-overlay').classList.remove('hidden');
+                    setTimeout(() => {
+                        if (player && typeof player.unMute === 'function') {
+                            player.unMute();
+                            player.setVolume(100);
+                        }
+                    }, 300);
                 } else if (player.isMuted()) {
-                    document.getElementById('sound-overlay').classList.remove('hidden');
-                } else {
-                    soundUnlocked = true;
+                    player.unMute();
+                    player.setVolume(100);
                 }
-            }, 700);
+            }, 600);
         }
 
         /**
-         * Unmutes and plays at 100% volume when viewer taps screen
-         */
-        function unlockSoundAndPlay() {
-            soundUnlocked = true;
-            document.getElementById('sound-overlay').classList.add('hidden');
-
-            if (isSandboxed) {
-                mountDirectEmbed(currentIndex, false);
-                return;
-            }
-
-            if (player && typeof player.unMute === 'function') {
-                player.unMute();
-                player.setVolume(100);
-                player.playVideo();
-            }
-        }
-
-        /**
-         * Automatically advances to the next link in the 8-video loop
+         * Automatically advances to the next link in the 8-video loop with voice
          */
         function playNextChannel() {
             currentIndex = (currentIndex + 1) % videoIds.length;
             updateChannelBadge();
 
             if (isSandboxed) {
-                mountDirectEmbed(currentIndex, !soundUnlocked);
+                mountDirectEmbed(currentIndex);
                 return;
             }
 
             if (player && typeof player.loadVideoById === 'function') {
                 player.loadVideoById(videoIds[currentIndex]);
-                if (soundUnlocked) {
-                    player.unMute();
-                    player.setVolume(100);
-                }
+                player.unMute();
+                player.setVolume(100);
             }
         }
 
@@ -297,34 +258,34 @@
          * Monitors video state: updates channel number & advances when a video finishes
          */
         function handlePlayerStateChange(event) {
-            if (event.data === YT.PlayerState.PLAYING && player && typeof player.getPlaylistIndex === 'function') {
-                const idx = player.getPlaylistIndex();
-                if (typeof idx === 'number' && idx >= 0) {
-                    currentIndex = idx;
-                    updateChannelBadge();
+            if (event.data === YT.PlayerState.PLAYING) {
+                if (player && typeof player.unMute === 'function' && player.isMuted()) {
+                    player.unMute();
+                    player.setVolume(100);
                 }
-            }
-            if (event.data === YT.PlayerState.ENDED) {
+            } else if (event.data === YT.PlayerState.ENDED) {
                 playNextChannel();
             }
         }
 
         /**
-         * Failsafe: if Error 153 or any stream restriction triggers, automatically falls back to direct embed
+         * Handles playback errors by falling back cleanly or skipping to the next channel
          */
         function handlePlayerError(event) {
             if (event.data === 153) {
                 isSandboxed = true;
-                mountDirectEmbed(currentIndex, !soundUnlocked);
+                mountDirectEmbed(currentIndex);
                 return;
             }
             setTimeout(playNextChannel, 1200);
         }
 
-        // Clicking anywhere on the screen unlocks audio if still muted
+        // Ensure audio stays unmuted on any interaction
         document.addEventListener('click', () => {
-            if (!soundUnlocked) {
-                unlockSoundAndPlay();
+            if (player && typeof player.unMute === 'function') {
+                player.unMute();
+                player.setVolume(100);
+                player.playVideo();
             }
         });
 
