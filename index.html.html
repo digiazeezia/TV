@@ -1,299 +1,157 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LIVE TV</title>
-    <!-- Tailwind CSS -->
+    <title>Digital Signage Live Stream</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
-    
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
-                    }
-                }
-            }
-        }
-    </script>
     <style>
-        /* Edge-to-edge full-screen broadcast frame */
-        html, body, #tv-screen, #player-mount, #player-mount iframe {
-            width: 100%;
-            height: 100%;
+        /* Ensure 100% edge-to-edge full bleed with zero scrollbars or margins for signage web widgets */
+        html, body {
             margin: 0;
             padding: 0;
-            border: 0;
+            width: 100%;
+            height: 100%;
             background-color: #000000;
+            overflow: hidden;
+        }
+
+        /* Force the YouTube iframe to fill the exact container dimensions */
+        #player-container, #yt-player {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            border: none;
         }
     </style>
 </head>
-<body class="bg-black text-white font-sans antialiased w-screen h-screen overflow-hidden select-none relative">
+<body class="bg-black w-screen h-screen overflow-hidden select-none">
 
-    <!-- Full-Viewport Live TV Screen -->
-    <div id="tv-screen" class="w-full h-full relative bg-black flex items-center justify-center">
-        
-        <!-- YouTube Broadcast Frame Container -->
-        <div id="player-mount" class="w-full h-full pointer-events-none"></div>
+    <!-- Full-bleed container for the YouTube IFrame API -->
+    <div id="player-container" class="w-full h-full">
+        <div id="yt-player"></div>
+    </div>
 
-        <!-- Subtle TV Channel Bug (Top-Right corner like real TV) -->
-        <div class="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 flex items-center gap-2 pointer-events-none opacity-85">
-            <div class="flex items-center gap-1.5 px-2.5 py-1 rounded bg-red-600/95 text-white text-[11px] sm:text-xs font-extrabold tracking-widest uppercase shadow-lg">
-                <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>
-                <span>LIVE</span>
-            </div>
-            <div class="px-2.5 py-1 rounded bg-black/75 border border-white/15 text-zinc-200 text-[11px] sm:text-xs font-mono font-bold">
-                CH <span id="channel-indicator">01</span>
-            </div>
+    <!-- Subtle transparent overlay only triggered if browser blocks unmuted autoplay -->
+    <div id="unmute-fallback" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/40 cursor-pointer" onclick="forcePlayWithSound()">
+        <div class="bg-black/80 text-white px-5 py-3 rounded-full text-sm font-medium tracking-wide border border-white/20 shadow-lg flex items-center gap-2">
+            <span>🔊 Tap to Enable Audio</span>
         </div>
-
-        <!-- Initial Tuning Slate -->
-        <div id="tuning-slate" class="absolute inset-0 z-10 bg-black flex flex-col items-center justify-center gap-3 pointer-events-none">
-            <div class="w-10 h-10 border-4 border-red-600 border-t-transparent rounded-full animate-spin"></div>
-            <span class="text-xs font-mono text-zinc-400 uppercase tracking-widest">Connecting Live Broadcast...</span>
-        </div>
-
     </div>
 
     <script>
-        // Exact 8 YouTube links to broadcast sequentially 24/7
-        const TV_LINKS = [
-            "https://youtu.be/Va3I86eAPQ0?si=oEavA0JHpdThCOEB",
-            "https://youtu.be/h0PrbO3hXp8?si=nC623TKkeARcSgXn",
-            "https://youtu.be/kSNloiTgNZI?si=TIMg5HKT-M1WKAy-",
-            "https://youtu.be/CHzifUy3NUc?si=itrHVbbuADFRJNkb",
-            "https://youtu.be/BF0LDAd2hAM?si=xqrwbExTg1wGsDQh",
-            "https://youtu.be/67dwOanARKc?si=O3cvinVFnUxdKJ5O",
-            "https://youtu.be/bOl-NEPARpw?si=9JCgwhnk3cWNYhnv",
-            "https://youtu.be/yd4lzwxSVtg?si=qLf8MST8kLIau9Wi"
+        // Exact playlist extracted from your provided YouTube URLs
+        const VIDEO_PLAYLIST = [
+            'Va3I86eAPQ0',
+            'h0PrbO3hXp8',
+            'kSNloiTgNZI',
+            'CHzifUy3NUc',
+            'BF0LDAd2hAM',
+            '67dwOanARKc',
+            'bOl-NEPARpw',
+            'yd4lzwxSVtg'
         ];
 
-        let videoIds = [];
+        let player;
         let currentIndex = 0;
-        let player = null;
-        let isSandboxed = false;
 
-        /**
-         * Extracts the 11-character YouTube Video ID from any YouTube URL format
-         */
-        function extractVideoId(url) {
-            const regExp = /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|v\/|shorts\/))([a-zA-Z0-9_-]{11})/;
-            const match = url.match(regExp);
-            return match ? match[1] : null;
-        }
+        // 1. Asynchronously load the official YouTube IFrame Player API
+        const tag = document.createElement('script');
+        tag.src = "https://www.youtube.com/iframe_api";
+        const firstScriptTag = document.getElementsByTagName('script')[0];
+        firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
 
-        /**
-         * Returns valid HTTP/HTTPS origin when hosted on Vercel/GitHub, or null if sandboxed
-         */
-        function getValidHttpOrigin() {
-            try {
-                const origin = window.location.origin;
-                if (origin && (origin.startsWith('http://') || origin.startsWith('https://')) && origin !== 'null') {
-                    return origin;
-                }
-            } catch (e) {}
-            return null;
-        }
-
-        /**
-         * Updates the top-right TV channel number indicator (CH 01 - CH 08)
-         */
-        function updateChannelBadge() {
-            const indicator = document.getElementById('channel-indicator');
-            if (indicator) {
-                indicator.textContent = String(currentIndex + 1).padStart(2, '0');
-            }
-        }
-
-        /**
-         * Initializes the 24/7 broadcast automatically on page load
-         */
-        function startBroadcast() {
-            videoIds = TV_LINKS.map(extractVideoId).filter(Boolean);
-            updateChannelBadge();
-
-            const validOrigin = getValidHttpOrigin();
-            isSandboxed = !validOrigin;
-
-            if (isSandboxed) {
-                mountDirectEmbed(0);
-            } else {
-                if (window.YT && window.YT.Player) {
-                    createApiPlayer(validOrigin);
-                } else {
-                    const scriptTag = document.createElement('script');
-                    scriptTag.src = "https://www.youtube.com/iframe_api";
-                    scriptTag.async = true;
-                    document.head.appendChild(scriptTag);
-                }
-            }
-        }
-
-        /**
-         * Direct iframe embed using YouTube's native `playlist` & `loop=1` parameters
-         * so all 8 videos play continuously one by one with voice automatically.
-         */
-        function mountDirectEmbed(startIndex) {
-            const mount = document.getElementById('player-mount');
-            document.getElementById('tuning-slate').classList.add('hidden');
-
-            const orderedIds = [
-                ...videoIds.slice(startIndex),
-                ...videoIds.slice(0, startIndex)
-            ];
-            const firstId = orderedIds[0];
-            const playlistStr = orderedIds.join(',');
-
-            const src = `https://www.youtube.com/embed/${firstId}?autoplay=1&mute=1&loop=1&playlist=${playlistStr}&controls=0&disablekb=1&fs=0&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`;
-
-            mount.innerHTML = `<iframe
-                src="${src}"
-                allow="autoplay; encrypted-media; fullscreen"
-                referrerpolicy="no-referrer-when-downgrade"
-                style="width:100%;height:100%;border:0;pointer-events:none;"
-            ></iframe>`;
-        }
-
-        /**
-         * Called automatically by YouTube IFrame API once loaded on hosted domains
-         */
-        window.onYouTubeIframeAPIReady = function () {
-            const validOrigin = getValidHttpOrigin();
-            if (validOrigin) {
-                createApiPlayer(validOrigin);
-            }
-        };
-
-        /**
-         * Creates the full-screen YouTube API player starting muted (mute: 1)
-         * so Chrome and Android TV WebViews allow instant autoplay without a Play button.
-         */
-        function createApiPlayer(validOrigin) {
-            player = new YT.Player('player-mount', {
-                videoId: videoIds[currentIndex],
+        // 2. Initialize player once API is ready
+        function onYouTubeIframeAPIReady() {
+            player = new YT.Player('yt-player', {
+                width: '100%',
+                height: '100%',
+                videoId: VIDEO_PLAYLIST[0],
                 playerVars: {
-                    autoplay: 1,
-                    mute: 1,
-                    controls: 0,
-                    disablekb: 1,
-                    fs: 0,
-                    rel: 0,
-                    modestbranding: 1,
-                    iv_load_policy: 3,
-                    playsinline: 1,
-                    origin: validOrigin,
-                    widget_referrer: window.location.href
+                    'autoplay': 1,           // Auto-start immediately
+                    'controls': 0,           // Hide player controls for clean signage look
+                    'rel': 0,                // Prevent unrelated suggested videos
+                    'showinfo': 0,           // Hide video title bar where supported
+                    'modestbranding': 1,     // Minimize YouTube branding
+                    'iv_load_policy': 3,     // Hide video annotations
+                    'fs': 0,                 // Disable fullscreen button
+                    'disablekb': 1,          // Disable keyboard controls
+                    'playsinline': 1,        // Play inline on embedded webviews
+                    'playlist': VIDEO_PLAYLIST.join(','), // Queue entire playlist natively
+                    'loop': 1                // Loop endlessly
                 },
                 events: {
-                    onReady: handlePlayerReady,
-                    onStateChange: handlePlayerStateChange,
-                    onError: handlePlayerError
+                    'onReady': onPlayerReady,
+                    'onStateChange': onPlayerStateChange,
+                    'onError': onPlayerError
                 }
             });
         }
 
-        /**
-         * Starts playback immediately muted so the browser bypasses the autoplay block,
-         * dispatches automated focus/pointer events, and triggers unMute() + 100% volume 1s after playback starts.
-         */
-        function handlePlayerReady(event) {
-            document.getElementById('tuning-slate').classList.add('hidden');
+        // 3. Force unmute and immediate playback as soon as player loads
+        function onPlayerReady(event) {
+            try {
+                event.target.unMute();
+                event.target.setVolume(100);
+                event.target.playVideo();
 
-            const iframe = event.target.getIframe();
-            if (iframe) {
-                iframe.setAttribute('referrerpolicy', 'no-referrer-when-downgrade');
-                iframe.setAttribute('allow', 'autoplay; encrypted-media; fullscreen');
-                try {
-                    iframe.focus();
-                    iframe.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-                } catch (e) {}
-            }
-
-            // Start muted so Chrome / Android TV WebView guarantees instant autoplay with zero Play button
-            event.target.mute();
-            event.target.playVideo();
-
-            // Automatically unmute and set volume to 100% 1 second after playback begins
-            setTimeout(() => {
-                if (player && typeof player.unMute === 'function') {
-                    player.unMute();
-                    player.setVolume(100);
-                    if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
-                        player.playVideo();
-                    }
-                }
-            }, 1000);
-        }
-
-        /**
-         * Automatically advances to the next link in the 8-video loop with voice
-         */
-        function playNextChannel() {
-            currentIndex = (currentIndex + 1) % videoIds.length;
-            updateChannelBadge();
-
-            if (isSandboxed) {
-                mountDirectEmbed(currentIndex);
-                return;
-            }
-
-            if (player && typeof player.loadVideoById === 'function') {
-                player.loadVideoById(videoIds[currentIndex]);
+                // Check after 1.5 seconds if the signage browser blocked unmuted autoplay
                 setTimeout(() => {
-                    if (player && typeof player.unMute === 'function') {
-                        player.unMute();
-                        player.setVolume(100);
+                    const state = player.getPlayerState();
+                    // If not playing (e.g. UNSTARTED -1 or PAUSED 2), fallback to muted autoplay
+                    if (state !== YT.PlayerState.PLAYING && state !== YT.PlayerState.BUFFERING) {
+                        event.target.mute();
+                        event.target.playVideo();
+                        document.getElementById('unmute-fallback').classList.remove('hidden');
                     }
-                }, 500);
+                }, 1500);
+            } catch (err) {
+                console.error("Playback initialization error:", err);
             }
         }
 
-        /**
-         * Monitors video state: ensures unMute() triggers 1 second after PLAYING starts
-         * and advances seamlessly when a video finishes
-         */
-        function handlePlayerStateChange(event) {
-            if (event.data === YT.PlayerState.PLAYING) {
-                setTimeout(() => {
-                    if (player && typeof player.unMute === 'function' && player.isMuted()) {
-                        player.unMute();
-                        player.setVolume(100);
-                    }
-                }, 1000);
-            } else if (event.data === YT.PlayerState.ENDED) {
-                playNextChannel();
+        // 4. Seamless transition between videos & endless looping
+        function onPlayerStateChange(event) {
+            // When a video ends (state 0), immediately advance to the next video
+            if (event.data === YT.PlayerState.ENDED) {
+                playNextVideo();
+            }
+            
+            // Ensure volume stays at 100% once playing if unmuted
+            if (event.data === YT.PlayerState.PLAYING && !player.isMuted()) {
+                document.getElementById('unmute-fallback').classList.add('hidden');
             }
         }
 
-        /**
-         * Handles playback errors by falling back cleanly or skipping to the next channel
-         */
-        function handlePlayerError(event) {
-            if (event.data === 153) {
-                isSandboxed = true;
-                mountDirectEmbed(currentIndex);
-                return;
-            }
-            setTimeout(playNextChannel, 1200);
+        // 5. Skip automatically if any video is unavailable or restricted in embedded mode
+        function onPlayerError(event) {
+            console.warn("Video error code:", event.data, "Skipping to next video...");
+            playNextVideo();
         }
 
-        // Ensure audio stays unmuted on any interaction
-        document.addEventListener('click', () => {
-            if (player && typeof player.unMute === 'function') {
+        function playNextVideo() {
+            currentIndex = (currentIndex + 1) % VIDEO_PLAYLIST.length;
+            player.loadVideoById(VIDEO_PLAYLIST[currentIndex]);
+        }
+
+        // Manual override if user clicks/taps screen on a strict browser
+        function forcePlayWithSound() {
+            if (player) {
                 player.unMute();
                 player.setVolume(100);
                 player.playVideo();
+                document.getElementById('unmute-fallback').classList.add('hidden');
+            }
+        }
+
+        // Allow clicking anywhere on the page to unmute if muted by browser policy
+        document.body.addEventListener('click', () => {
+            if (player && player.isMuted()) {
+                forcePlayWithSound();
             }
         });
-
-        window.addEventListener('DOMContentLoaded', startBroadcast);
     </script>
 </body>
 </html>
