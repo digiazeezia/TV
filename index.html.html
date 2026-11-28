@@ -4,9 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Digital Signage Live Stream</title>
-    <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        /* Ensure 100% edge-to-edge full bleed with zero scrollbars or margins for signage web widgets */
         html, body {
             margin: 0;
             padding: 0;
@@ -16,8 +14,7 @@
             overflow: hidden;
         }
 
-        /* Force the YouTube iframe to fill the exact container dimensions */
-        #player-container, #yt-player {
+        iframe {
             position: absolute;
             top: 0;
             left: 0;
@@ -27,130 +24,50 @@
         }
     </style>
 </head>
-<body class="bg-black w-screen h-screen overflow-hidden select-none">
+<body>
 
-    <!-- Full-bleed container for the YouTube IFrame API -->
-    <div id="player-container" class="w-full h-full">
-        <div id="yt-player"></div>
-    </div>
+    <!-- Direct YouTube Embed Playlist with Autoplay + Audio Enabled -->
+    <iframe
+        id="signage-frame"
+        src="https://www.youtube.com/embed/Va3I86eAPQ0?autoplay=1&mute=0&loop=1&playlist=Va3I86eAPQ0,h0PrbO3hXp8,kSNloiTgNZI,CHzifUy3NUc,BF0LDAd2hAM,67dwOanARKc,bOl-NEPARpw,yd4lzwxSVtg&controls=0&rel=0&showinfo=0&modestbranding=1&iv_load_policy=3&playsinline=1&enablejsapi=1"
+        allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+        allowfullscreen>
+    </iframe>
 
     <script>
-        // Exact playlist extracted from your provided YouTube URLs
-        const VIDEO_PLAYLIST = [
-            'Va3I86eAPQ0',
-            'h0PrbO3hXp8',
-            'kSNloiTgNZI',
-            'CHzifUy3NUc',
-            'BF0LDAd2hAM',
-            '67dwOanARKc',
-            'bOl-NEPARpw',
-            'yd4lzwxSVtg'
-        ];
-
-        let player;
-        let currentIndex = 0;
-        let unmuteChecked = false;
-
-        // 1. Asynchronously load the official YouTube IFrame Player API
-        const tag = document.createElement('script');
-        tag.src = "https://www.youtube.com/iframe_api";
-        const firstScriptTag = document.getElementsByTagName('script')[0];
-        firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
-
-        // 2. Initialize player once API is ready
-        function onYouTubeIframeAPIReady() {
-            player = new YT.Player('yt-player', {
-                width: '100%',
-                height: '100%',
-                host: 'https://www.youtube-nocookie.com', // Prevents signage WebView cookie blocks
-                videoId: VIDEO_PLAYLIST[0],
-                playerVars: {
-                    'autoplay': 1,           // Auto-start immediately
-                    'mute': 1,               // Start muted so TV browser NEVER pauses on startup
-                    'controls': 0,           // Hide player controls for clean signage look
-                    'rel': 0,                // Prevent unrelated suggested videos
-                    'showinfo': 0,           // Hide video title bar where supported
-                    'modestbranding': 1,     // Minimize YouTube branding
-                    'iv_load_policy': 3,     // Hide video annotations
-                    'fs': 0,                 // Disable fullscreen button
-                    'disablekb': 1,          // Disable keyboard controls
-                    'playsinline': 1         // Play inline on embedded webviews
-                },
-                events: {
-                    'onReady': onPlayerReady,
-                    'onStateChange': onPlayerStateChange,
-                    'onError': onPlayerError
-                }
-            });
-        }
-
-        // 3. Ensure explicit iframe autoplay permissions & kick off playback immediately
-        function onPlayerReady(event) {
-            const iframe = document.getElementById('yt-player');
-            if (iframe) {
-                iframe.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
-            }
-
-            // Start playback immediately without triggering browser pause blocks
-            event.target.mute();
-            event.target.playVideo();
-        }
-
-        // 4. Test unmuting ONLY ONCE when video begins playing; if TV pauses it, immediately revert to muted & never retry
-        function checkAudioOnce() {
-            if (unmuteChecked || !player) return;
-            unmuteChecked = true;
-
+        // 1. Web Audio API Unlock: attempts to wake the TV's audio context immediately on load
+        function unlockAudioContext() {
             try {
-                player.unMute();
-                player.setVolume(100);
-
-                // Check 400ms later: if TV browser paused playback due to unmute policy, immediately resume muted
-                setTimeout(() => {
-                    if (player && player.getPlayerState() !== YT.PlayerState.PLAYING) {
-                        player.mute();
-                        player.playVideo();
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) {
+                    const ctx = new AudioCtx();
+                    if (ctx.state === 'suspended') {
+                        ctx.resume();
                     }
-                }, 400);
-            } catch (e) {
-                player.mute();
-                player.playVideo();
-            }
-        }
-
-        // 5. Seamless transition between videos & endless looping
-        function onPlayerStateChange(event) {
-            // Once video starts playing smoothly, check audio support once
-            if (event.data === YT.PlayerState.PLAYING) {
-                checkAudioOnce();
-            }
-            // When a video ends (state 0), immediately advance to the next video
-            if (event.data === YT.PlayerState.ENDED) {
-                playNextVideo();
-            }
-        }
-
-        // 6. Skip automatically if any video is unavailable or restricted in embedded mode
-        function onPlayerError(event) {
-            console.warn("Video error code:", event.data, "Skipping to next video...");
-            playNextVideo();
-        }
-
-        function playNextVideo() {
-            currentIndex = (currentIndex + 1) % VIDEO_PLAYLIST.length;
-            player.loadVideoById(VIDEO_PLAYLIST[currentIndex]);
-            player.playVideo();
-        }
-
-        // If any touch/remote click occurs anywhere on screen, force 100% audio
-        ['click', 'touchstart', 'keydown'].forEach(evt => {
-            document.addEventListener(evt, () => {
-                if (player) {
-                    player.unMute();
-                    player.setVolume(100);
-                    player.playVideo();
+                    const buffer = ctx.createBuffer(1, 1, 22050);
+                    const source = ctx.createBufferSource();
+                    source.buffer = buffer;
+                    source.connect(ctx.destination);
+                    source.start(0);
                 }
-            });
+            } catch (e) {}
+        }
+
+        window.addEventListener('load', unlockAudioContext);
+
+        // 2. If a user clicks/taps anywhere on the screen or presses OK on the TV remote, force play with audio
+        function triggerPlayWithSound() {
+            unlockAudioContext();
+            const frame = document.getElementById('signage-frame');
+            if (frame && frame.contentWindow) {
+                frame.contentWindow.postMessage('{"event":"command","func":"unMute","args":""}', '*');
+                frame.contentWindow.postMessage('{"event":"command","func":"setVolume","args":[100]}', '*');
+                frame.contentWindow.postMessage('{"event":"command","func":"playVideo","args":""}', '*');
+            }
+        }
+
+        ['click', 'touchstart', 'keydown'].forEach(evt => {
+            document.addEventListener(evt, triggerPlayWithSound);
         });
     </script>
 </body>
