@@ -151,7 +151,7 @@
             const firstId = orderedIds[0];
             const playlistStr = orderedIds.join(',');
 
-            const src = `https://www.youtube.com/embed/${firstId}?autoplay=1&mute=0&loop=1&playlist=${playlistStr}&controls=0&disablekb=1&fs=0&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`;
+            const src = `https://www.youtube.com/embed/${firstId}?autoplay=1&mute=1&loop=1&playlist=${playlistStr}&controls=0&disablekb=1&fs=0&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`;
 
             mount.innerHTML = `<iframe
                 src="${src}"
@@ -172,14 +172,15 @@
         };
 
         /**
-         * Creates the full-screen YouTube API player on hosted domains (Vercel / GitHub)
+         * Creates the full-screen YouTube API player starting muted (mute: 1)
+         * so Chrome and Android TV WebViews allow instant autoplay without a Play button.
          */
         function createApiPlayer(validOrigin) {
             player = new YT.Player('player-mount', {
                 videoId: videoIds[currentIndex],
                 playerVars: {
                     autoplay: 1,
-                    mute: 0,
+                    mute: 1,
                     controls: 0,
                     disablekb: 1,
                     fs: 0,
@@ -199,7 +200,8 @@
         }
 
         /**
-         * Starts playback immediately with full audio on hosted sites without any button overlay
+         * Starts playback immediately muted so the browser bypasses the autoplay block,
+         * dispatches automated focus/pointer events, and triggers unMute() + 100% volume 1s after playback starts.
          */
         function handlePlayerReady(event) {
             document.getElementById('tuning-slate').classList.add('hidden');
@@ -208,31 +210,26 @@
             if (iframe) {
                 iframe.setAttribute('referrerpolicy', 'no-referrer-when-downgrade');
                 iframe.setAttribute('allow', 'autoplay; encrypted-media; fullscreen');
+                try {
+                    iframe.focus();
+                    iframe.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+                } catch (e) {}
             }
 
-            event.target.unMute();
-            event.target.setVolume(100);
+            // Start muted so Chrome / Android TV WebView guarantees instant autoplay with zero Play button
+            event.target.mute();
             event.target.playVideo();
 
-            // Retry unmuted playback if browser initially paused it, without showing any UI overlay
+            // Automatically unmute and set volume to 100% 1 second after playback begins
             setTimeout(() => {
-                if (!player || typeof player.getPlayerState !== 'function') return;
-                const state = player.getPlayerState();
-
-                if (state !== YT.PlayerState.PLAYING && state !== YT.PlayerState.BUFFERING) {
-                    player.mute();
-                    player.playVideo();
-                    setTimeout(() => {
-                        if (player && typeof player.unMute === 'function') {
-                            player.unMute();
-                            player.setVolume(100);
-                        }
-                    }, 300);
-                } else if (player.isMuted()) {
+                if (player && typeof player.unMute === 'function') {
                     player.unMute();
                     player.setVolume(100);
+                    if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
+                        player.playVideo();
+                    }
                 }
-            }, 600);
+            }, 1000);
         }
 
         /**
@@ -249,20 +246,27 @@
 
             if (player && typeof player.loadVideoById === 'function') {
                 player.loadVideoById(videoIds[currentIndex]);
-                player.unMute();
-                player.setVolume(100);
+                setTimeout(() => {
+                    if (player && typeof player.unMute === 'function') {
+                        player.unMute();
+                        player.setVolume(100);
+                    }
+                }, 500);
             }
         }
 
         /**
-         * Monitors video state: updates channel number & advances when a video finishes
+         * Monitors video state: ensures unMute() triggers 1 second after PLAYING starts
+         * and advances seamlessly when a video finishes
          */
         function handlePlayerStateChange(event) {
             if (event.data === YT.PlayerState.PLAYING) {
-                if (player && typeof player.unMute === 'function' && player.isMuted()) {
-                    player.unMute();
-                    player.setVolume(100);
-                }
+                setTimeout(() => {
+                    if (player && typeof player.unMute === 'function' && player.isMuted()) {
+                        player.unMute();
+                        player.setVolume(100);
+                    }
+                }, 1000);
             } else if (event.data === YT.PlayerState.ENDED) {
                 playNextChannel();
             }
