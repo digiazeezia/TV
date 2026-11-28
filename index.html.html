@@ -34,13 +34,6 @@
         <div id="yt-player"></div>
     </div>
 
-    <!-- Subtle transparent overlay only triggered if browser blocks unmuted autoplay -->
-    <div id="unmute-fallback" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/40 cursor-pointer" onclick="forcePlayWithSound()">
-        <div class="bg-black/80 text-white px-5 py-3 rounded-full text-sm font-medium tracking-wide border border-white/20 shadow-lg flex items-center gap-2">
-            <span>🔊 Tap to Enable Audio</span>
-        </div>
-    </div>
-
     <script>
         // Exact playlist extracted from your provided YouTube URLs
         const VIDEO_PLAYLIST = [
@@ -56,6 +49,7 @@
 
         let player;
         let currentIndex = 0;
+        let retryInterval;
 
         // 1. Asynchronously load the official YouTube IFrame Player API
         const tag = document.createElement('script');
@@ -68,9 +62,11 @@
             player = new YT.Player('yt-player', {
                 width: '100%',
                 height: '100%',
+                host: 'https://www.youtube-nocookie.com', // Prevents signage WebView cookie blocks
                 videoId: VIDEO_PLAYLIST[0],
                 playerVars: {
                     'autoplay': 1,           // Auto-start immediately
+                    'mute': 1,               // MUST start muted so TV browser doesn't block & show red play button
                     'controls': 0,           // Hide player controls for clean signage look
                     'rel': 0,                // Prevent unrelated suggested videos
                     'showinfo': 0,           // Hide video title bar where supported
@@ -79,8 +75,7 @@
                     'fs': 0,                 // Disable fullscreen button
                     'disablekb': 1,          // Disable keyboard controls
                     'playsinline': 1,        // Play inline on embedded webviews
-                    'playlist': VIDEO_PLAYLIST.join(','), // Queue entire playlist natively
-                    'loop': 1                // Loop endlessly
+                    'origin': window.location.origin
                 },
                 events: {
                     'onReady': onPlayerReady,
@@ -90,42 +85,67 @@
             });
         }
 
-        // 3. Force unmute and immediate playback as soon as player loads
+        // 3. Ensure explicit iframe autoplay permissions & kick off playback immediately
         function onPlayerReady(event) {
-            try {
-                event.target.unMute();
-                event.target.setVolume(100);
-                event.target.playVideo();
+            const iframe = document.getElementById('yt-player');
+            if (iframe) {
+                iframe.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
+            }
 
-                // Check after 1.5 seconds if the signage browser blocked unmuted autoplay
-                setTimeout(() => {
+            // Start playback immediately (muted bypasses TV pause screen)
+            event.target.mute();
+            event.target.playVideo();
+
+            // Watchdog: keep nudging playback if TV WebView stalls on initial load
+            retryInterval = setInterval(() => {
+                if (player && typeof player.getPlayerState === 'function') {
                     const state = player.getPlayerState();
-                    // If not playing (e.g. UNSTARTED -1 or PAUSED 2), fallback to muted autoplay
                     if (state !== YT.PlayerState.PLAYING && state !== YT.PlayerState.BUFFERING) {
-                        event.target.mute();
-                        event.target.playVideo();
-                        document.getElementById('unmute-fallback').classList.remove('hidden');
+                        player.mute();
+                        player.playVideo();
+                    } else if (state === YT.PlayerState.PLAYING) {
+                        // Once video is actively rolling, attempt automatic unmute
+                        attemptAutoUnmute();
                     }
-                }, 1500);
-            } catch (err) {
-                console.error("Playback initialization error:", err);
+                }
+            }, 1000);
+        }
+
+        // 4. Attempt to restore full volume as soon as frames are actively playing
+        function attemptAutoUnmute() {
+            try {
+                if (player && player.isMuted()) {
+                    player.unMute();
+                    player.setVolume(100);
+                    
+                    // Verify if browser paused the video when unmuted; if so, keep playing muted
+                    setTimeout(() => {
+                        if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
+                            player.mute();
+                            player.playVideo();
+                        } else {
+                            clearInterval(retryInterval);
+                        }
+                    }, 300);
+                }
+            } catch (e) {
+                // Keep playing smoothly if unmute is restricted by signage hardware
             }
         }
 
-        // 4. Seamless transition between videos & endless looping
+        // 5. Seamless transition between videos & endless looping
         function onPlayerStateChange(event) {
+            // When video starts playing, ensure volume is up
+            if (event.data === YT.PlayerState.PLAYING) {
+                attemptAutoUnmute();
+            }
             // When a video ends (state 0), immediately advance to the next video
             if (event.data === YT.PlayerState.ENDED) {
                 playNextVideo();
             }
-            
-            // Ensure volume stays at 100% once playing if unmuted
-            if (event.data === YT.PlayerState.PLAYING && !player.isMuted()) {
-                document.getElementById('unmute-fallback').classList.add('hidden');
-            }
         }
 
-        // 5. Skip automatically if any video is unavailable or restricted in embedded mode
+        // 6. Skip automatically if any video is unavailable or restricted in embedded mode
         function onPlayerError(event) {
             console.warn("Video error code:", event.data, "Skipping to next video...");
             playNextVideo();
@@ -134,23 +154,18 @@
         function playNextVideo() {
             currentIndex = (currentIndex + 1) % VIDEO_PLAYLIST.length;
             player.loadVideoById(VIDEO_PLAYLIST[currentIndex]);
+            player.playVideo();
         }
 
-        // Manual override if user clicks/taps screen on a strict browser
-        function forcePlayWithSound() {
-            if (player) {
-                player.unMute();
-                player.setVolume(100);
-                player.playVideo();
-                document.getElementById('unmute-fallback').classList.add('hidden');
-            }
-        }
-
-        // Allow clicking anywhere on the page to unmute if muted by browser policy
-        document.body.addEventListener('click', () => {
-            if (player && player.isMuted()) {
-                forcePlayWithSound();
-            }
+        // If any touch/remote click occurs anywhere on screen, force 100% audio
+        ['click', 'touchstart', 'keydown'].forEach(evt => {
+            document.addEventListener(evt, () => {
+                if (player) {
+                    player.unMute();
+                    player.setVolume(100);
+                    player.playVideo();
+                }
+            });
         });
     </script>
 </body>
