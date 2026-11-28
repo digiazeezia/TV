@@ -22,11 +22,28 @@
             height: 100%;
             border: none;
         }
+
+        /* Focusable full-screen remote/click target */
+        #remote-trigger {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            z-index: 10;
+            outline: none;
+        }
+
+        #remote-trigger.hidden {
+            display: none;
+        }
     </style>
 </head>
 <body>
 
-    <!-- Direct YouTube Embed Playlist with Autoplay + Audio Enabled -->
+    <!-- Direct YouTube Embed Playlist -->
     <iframe
         id="signage-frame"
         src="https://www.youtube.com/embed/Va3I86eAPQ0?autoplay=1&mute=0&loop=1&playlist=Va3I86eAPQ0,h0PrbO3hXp8,kSNloiTgNZI,CHzifUy3NUc,BF0LDAd2hAM,67dwOanARKc,bOl-NEPARpw,yd4lzwxSVtg&controls=0&rel=0&showinfo=0&modestbranding=1&iv_load_policy=3&playsinline=1&enablejsapi=1"
@@ -34,8 +51,20 @@
         allowfullscreen>
     </iframe>
 
+    <!-- Auto-focused button so pressing OK/Enter on the TV remote immediately triggers playback with sound -->
+    <button id="remote-trigger" aria-label="Start Video"></button>
+
     <script>
-        // 1. Web Audio API Unlock: attempts to wake the TV's audio context immediately on load
+        const triggerBtn = document.getElementById('remote-trigger');
+        const frame = document.getElementById('signage-frame');
+
+        // Auto-focus the trigger button on load so TV remote D-pad / OK key locks onto it immediately
+        window.addEventListener('load', () => {
+            triggerBtn.focus();
+            unlockAudioContext();
+        });
+
+        // 1. Web Audio API Unlock: wakes the TV's hardware audio channel on user gesture
         function unlockAudioContext() {
             try {
                 const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -53,21 +82,27 @@
             } catch (e) {}
         }
 
-        window.addEventListener('load', unlockAudioContext);
-
-        // 2. If a user clicks/taps anywhere on the screen or presses OK on the TV remote, force play with audio
-        function triggerPlayWithSound() {
+        // 2. Executed when TV Remote OK/Enter, Space, or Click/Tap is pressed
+        function startSignagePlayback() {
             unlockAudioContext();
-            const frame = document.getElementById('signage-frame');
+
             if (frame && frame.contentWindow) {
                 frame.contentWindow.postMessage('{"event":"command","func":"unMute","args":""}', '*');
                 frame.contentWindow.postMessage('{"event":"command","func":"setVolume","args":[100]}', '*');
                 frame.contentWindow.postMessage('{"event":"command","func":"playVideo","args":""}', '*');
             }
+
+            // Hide the overlay button once activated so the video plays completely unobstructed
+            triggerBtn.classList.add('hidden');
         }
 
-        ['click', 'touchstart', 'keydown'].forEach(evt => {
-            document.addEventListener(evt, triggerPlayWithSound);
+        // Listen for TV remote OK/Enter button (keyCode 13 / 23 on Android/LG webOS TVs) and clicks
+        triggerBtn.addEventListener('click', startSignagePlayback);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 23) {
+                startSignagePlayback();
+            }
         });
     </script>
 </body>
