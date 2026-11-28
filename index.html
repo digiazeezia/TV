@@ -26,10 +26,6 @@
         events: {
           'onReady': function(event) {
             event.target.playVideo();
-            setTimeout(function() {
-              event.target.unMute();
-              event.target.setVolume(100);
-            }, 1500);
           }
         }
       });
